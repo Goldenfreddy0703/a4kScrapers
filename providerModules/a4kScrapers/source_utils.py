@@ -91,22 +91,43 @@ class randomUserAgentRequests(Session):
             self.headers["User-Agent"] = random.choice(USER_AGENTS)
 
 def de_string_size(size):
+    """Parse human size strings to integer megabytes (Prism display convention)."""
     try:
+        if size is None:
+            return 0
+        if isinstance(size, float):
+            size = int(size)
         if isinstance(size, int):
+            if size >= 1024 * 1024:
+                return int(size / 1024 / 1024)
             return size
-        if 'GB' in size or 'GiB' in size:
-            size = float(size.replace('GB', ''))
-            size = int(size * 1024)
-            return size
-        if 'MB' in size or 'MiB' in size:
-            size = int(size.replace('MB', '').replace(',', '').replace(' ', '').split('.')[0])
-            return size
-        if 'B' in size:
-            size = int(size.replace('B', ''))
-            size = int(size / 1024 / 1024)
-            return size
-    except:
+        text = str(size).strip().replace(',', '')
+        if not text:
+            return 0
+        if 'GiB' in text:
+            num = float(re.sub(r'[^\d.]', '', text.split('GiB')[0]) or 0)
+            return int(num * 1024)
+        if 'GB' in text:
+            num = float(re.sub(r'[^\d.]', '', text.split('GB')[0]) or 0)
+            return int(num * 1024)
+        if 'MiB' in text:
+            num = float(re.sub(r'[^\d.]', '', text.split('MiB')[0]) or 0)
+            return int(num)
+        if 'MB' in text:
+            num = float(re.sub(r'[^\d.]', '', text.split('MB')[0]) or 0)
+            return int(num)
+        if 'KiB' in text:
+            num = float(re.sub(r'[^\d.]', '', text.split('KiB')[0]) or 0)
+            return int(num * 0.001024)
+        if 'KB' in text:
+            num = float(re.sub(r'[^\d.]', '', text.split('KB')[0]) or 0)
+            return int(num * 0.001)
+        if text.endswith('B') and 'iB' not in text:
+            num = int(re.sub(r'[^\d]', '', text) or 0)
+            return int(num / 1024 / 1024) if num else 0
+    except Exception:
         return 0
+    return 0
 
 def get_quality(release_title):
     release_title = release_title.lower()

@@ -49,6 +49,19 @@ def _classify_package(release_title):
         return 'season'
     return 'single'
 
+
+def _normalize_size_mb(raw):
+    """AIOStreams JSON size may be bytes or already megabytes."""
+    try:
+        val = float(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+    if val <= 0:
+        return 0
+    if val >= 1024 * 1024:
+        return val / 1024 / 1024
+    return val
+
 # ── AIOStreams endpoints ──
 AIOSTREAMS_BASES = [
     'https://aiostreams.stremio.ru',
@@ -215,11 +228,7 @@ class sources(core.DefaultSources):
         if not release_title:
             return None
 
-        size = 0
-        try:
-            size = float(file.get('size', 0)) / 1024 / 1024
-        except:
-            pass
+        size = _normalize_size_mb(file.get('size', 0))
 
         seeds = 0
         try:
@@ -354,7 +363,8 @@ class sources(core.DefaultSources):
 
         size = 0
         m = _SIZE_RE.search(desc)
-        if m: size = core.source_utils.de_string_size(m.group(1).replace('GiB', 'GB').replace('MiB', 'MB'))
+        if m:
+            size = core.source_utils.de_string_size(m.group(1))
         seeds = 0
         m = _SEEDS_RE.search(desc)
         if m: seeds = int(m.group(1))
