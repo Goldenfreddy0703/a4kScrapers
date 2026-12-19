@@ -92,6 +92,14 @@ from requests.compat import urlparse, urlunparse
 
 _head_checks = {}
 
+# Debrid keys ride in provider URLs (e.g. torrentio's premiumize=KEY, resolve links): mask them in logs.
+# Ported from upstream a4kScrapers 2.100.0.
+_redact_re = re.compile(r'((?:premiumize|realdebrid|alldebrid)(?:=|%3D))(?:(?!%7C)[^|/?&])+|(/resolve/[^/]+/)[^/]+', re.I)
+
+def redact(text):
+    """Mask debrid API keys in a url or message before it is logged."""
+    return _redact_re.sub(lambda m: (m.group(1) or m.group(2)) + '***', str(text))
+
 # ── Per-domain circuit breaker (added v2.99.60) ─────────────────────────────
 # Goal: when a host (e.g. animetosho.org) is unreachable, every scraper firing
 # multiple queries against it pays the full TCP-retry cost on each call,
@@ -107,10 +115,43 @@ _cb_dead_until        = {}    # domain -> wall-clock timestamp when cooldown end
 _cb_logged_trip       = set() # domains we have already logged the trip for (avoid log spam)
 
 
+_cb_persisted_checked = set()  # domains whose persisted trip state was already loaded
+_cb_inherited = set()          # domains open only because an earlier scrape tripped them
+
+
+def _circuit_tripped_here(domain):
+    """Open because of failures in *this* scrape (scraper_health must not count inherited trips,
+    or three quick scrapes during one 10-minute outage would blacklist a site for 3 days)."""
+    return _circuit_is_open(domain) and domain not in _cb_inherited
+
+
+def _cb_key(domain):
+    return 'cb.%s' % domain
+
+
+def _circuit_load_persisted(domain):
+    """Kodi runs each scrape in a fresh interpreter: reload trips from earlier scrapes once."""
+    with _cb_lock:
+        if domain in _cb_persisted_checked:
+            return
+        _cb_persisted_checked.add(domain)
+    try:
+        until = float(database.cache_get(_cb_key(domain)) or 0)
+    except Exception:
+        until = 0
+    if until > time.time():
+        with _cb_lock:
+            _cb_inherited.add(domain)
+            _cb_dead_until.setdefault(domain, until)
+            _cb_failures[domain] = _CB_FAILURE_THRESHOLD
+            _cb_logged_trip.add(domain)
+
+
 def _circuit_is_open(domain):
     """True if domain is currently in cooldown (calls should fast-fail)."""
     if not domain:
         return False
+    _circuit_load_persisted(domain)
     with _cb_lock:
         until = _cb_dead_until.get(domain, 0)
         if until and time.time() < until:
@@ -127,16 +168,31 @@ def _circuit_record_failure(domain):
     """Increment failure counter; trip breaker when threshold reached."""
     if not domain:
         return
+    tripped_until = None
     with _cb_lock:
         _cb_failures[domain] = _cb_failures.get(domain, 0) + 1
         if _cb_failures[domain] >= _CB_FAILURE_THRESHOLD:
-            _cb_dead_until[domain] = time.time() + _CB_COOLDOWN_SECONDS
+            _cb_inherited.discard(domain)
+            _cb_dead_until[domain] = tripped_until = time.time() + _CB_COOLDOWN_SECONDS
             if domain not in _cb_logged_trip:
                 tools.log(
                     'circuit_breaker: %s tripped after %d failures, cooling down %ds' % (
                         domain, _cb_failures[domain], _CB_COOLDOWN_SECONDS),
                     'notice')
                 _cb_logged_trip.add(domain)
+    if tripped_until is not None:
+        _circuit_persist(domain, tripped_until)
+
+
+def _circuit_persist(domain, until):
+    import datetime
+    try:
+        database.cache_insert(_cb_key(domain), str(until),
+                              datetime.timedelta(seconds=max(1, until - time.time())))
+    except TypeError:  # fallback databases without an expiration argument
+        database.cache_insert(_cb_key(domain), str(until))
+    except Exception:
+        pass
 
 
 def _circuit_record_success(domain):
@@ -146,8 +202,10 @@ def _circuit_record_success(domain):
     with _cb_lock:
         if _cb_failures.get(domain, 0) > 0:
             _cb_failures[domain] = 0
-        _cb_dead_until.pop(domain, None)
+        was_tripped = _cb_dead_until.pop(domain, None) is not None
         _cb_logged_trip.discard(domain)
+    if was_tripped:
+        _circuit_persist(domain, 0)
 
 
 def _make_circuit_breaker_response(url):
@@ -275,6 +333,10 @@ class Request(object):
         self.skip_head = False
         self.request_time = 99
 
+    def _split_timeout(self):
+        # (connect, read): an unreachable host fails in 4s, a slow but live one keeps the full read time.
+        return (min(4, self._timeout), self._timeout)
+
     def _verify_response(self, response):
       if response.status_code >= 400:
           self.exc_msg = 'response status code %s' % response.status_code
@@ -351,7 +413,7 @@ class Request(object):
 
               if 'Detected the new Cloudflare challenge.' in exc and self.request_time < 2:
                   cf_retries -= 1
-                  tools.log('cf_new_challenge_retry: %s' % request.url, 'notice')
+                  tools.log('cf_new_challenge_retry: %s' % redact(request.url), 'notice')
                   return self._request_core(request, sequental, cf_retries)
               elif 'Cloudflare' in exc or '!!Loop Protection!!' in exc:
                   self.exc_msg = 'failed Cloudflare protection'
@@ -360,12 +422,12 @@ class Request(object):
               elif 'ConnectTimeout' in exc or 'ReadTimeout' in exc:
                   self.exc_msg = 'request timed out'
               else:
-                  self.exc_msg = 'failed - %s' % exc
-            elif 'response status code 500' in self.exc_msg:
+                  self.exc_msg = 'failed - %s' % redact(exc)
+            elif 'response status code 500' in self.exc_msg and cf_retries > 0:
                   cf_retries -= 1
                   return self._request_core(request, sequental, cf_retries)
 
-            tools.log('%s %s' % (request.url, self.exc_msg), 'notice')
+            tools.log(redact('%s %s' % (request.url, self.exc_msg)), 'notice')
 
             _circuit_record_failure(cb_domain)
             return response_err
@@ -394,7 +456,7 @@ class Request(object):
             return (url, 500)
 
         url = _get_domain(url)
-        tools.log('HEAD: %s' % url, 'debug')
+        tools.log('HEAD: %s' % redact(url), 'debug')
         request = lambda _: self._request.head(url, timeout=2, allow_redirects=True)
         request.url = url
 
@@ -431,7 +493,22 @@ class Request(object):
         return (response.url, response.status_code)
 
     def head(self, url):
-        return database.get(self._head, 12, url)
+        import datetime
+        key = 'fn._head.%s' % url
+        cached = database.cache_get(key)
+        if cached:
+            return tuple(cached)
+        result = self._head(url)
+        # A probe that lands on another host (e.g. a redirect to a login page) or fails is only
+        # trusted for 15 minutes: kept for 12h it switched zilean off for half a day.
+        clean = result[1] == 200 and _get_domain(result[0]) == _get_domain(url)
+        try:
+            database.cache_insert(key, result, datetime.timedelta(hours=12 if clean else 0.25))
+        except TypeError:  # fallback databases without an expiration argument: don't persist
+            pass
+        except Exception:
+            pass
+        return result
 
     def find_url(self, urls):
         for url in urls:
@@ -469,14 +546,14 @@ class Request(object):
             )
         )
 
-        tools.log('GET: %s' % url, 'debug')
-        request = lambda x: _get(self._cfscrape, url, headers, self._timeout, allow_redirects, x)
+        tools.log('GET: %s' % redact(url), 'debug')
+        request = lambda x: _get(self._cfscrape, url, headers, self._split_timeout(), allow_redirects, x)
         request.url = url
 
         return self._request_core(request)
 
     def post(self, url, data, headers={}):
-        tools.log('POST: %s' % url, 'debug')
-        request = lambda _: self._cfscrape.post(url, data, headers=headers, timeout=self._timeout)
+        tools.log('POST: %s' % redact(url), 'debug')
+        request = lambda _: self._cfscrape.post(url, data, headers=headers, timeout=self._split_timeout())
         request.url = url
         return self._request_core(request)

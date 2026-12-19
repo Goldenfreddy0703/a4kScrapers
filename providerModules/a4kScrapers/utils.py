@@ -29,8 +29,62 @@ except:
     from html import unescape
     from urllib.parse import quote_plus, quote, unquote
 
+def _prism_database():
+    """Back a4k's cache calls with Prism's g.CACHE (window-property mem cache + cache.db).
+
+    Prism has no resources.lib.modules.database, so a4k used to fall back to a per-process
+    dict: HEAD probes, URL order, scraper health and CF cookies were lost after every scrape.
+    """
+    import datetime
+    from resources.lib.modules.globals import g
+
+    def _cache():
+        cache = getattr(g, 'CACHE', None)
+        if cache is None:
+            raise RuntimeError('Prism cache not initialised')
+        return cache
+
+    # Process memo in front of g.CACHE: Request.get() reads the HEAD cache on every request,
+    # and g.CACHE (window property + cache.db) from ~30 threads slowed whole scrapes ~2x (measured).
+    memo = {}
+
+    def cache_get(key):
+        if key in memo:
+            return memo[key]
+        try:
+            value = _cache().get('a4k.%s' % key)
+        except Exception:
+            return None
+        value = None if value == _cache().NOT_CACHED else value
+        memo[key] = value
+        return value
+
+    def cache_insert(key, value, expiration=None):
+        if not value or memo.get(key) == value:
+            return
+        memo[key] = value
+        try:
+            _cache().set('a4k.%s' % key, value, expiration=expiration or datetime.timedelta(hours=24))
+        except Exception:
+            pass
+
+    def get(fn, duration, *args, **kwargs):
+        key = 'fn.%s.%s' % (getattr(fn, '__name__', 'fn'), '.'.join(str(a) for a in args))
+        cached = cache_get(key)
+        if cached is not None:
+            return cached
+        result = fn(*args, **kwargs)
+        if result:
+            cache_insert(key, result, datetime.timedelta(hours=duration))
+        return result
+
+    db = lambda: None
+    db.get, db.cache_get, db.cache_insert = get, cache_get, cache_insert
+    return db
+
+
 try:
-    from resources.lib.modules import database
+    database = _prism_database()
 except:
     try:
         from a4kStreaming.lib.database import database
@@ -69,7 +123,7 @@ def open_file_wrapper(file, mode='r', encoding='utf-8'):
     return lambda: open(file, mode, encoding=encoding)
 
 def cache_save(key, data):
-    return database.cache_get(key, data)
+    return database.cache_insert(key, data)
 
 def cache_get(key):
     return database.cache_get(key)
@@ -107,6 +161,19 @@ def wait_threads(threads):
         thread.start()
     for thread in threads:
         thread.join()
+
+def run_parallel(fn, args_list):
+    """Call fn(arg) for every arg on its own thread; results in input order (None on error)."""
+    results = [None] * len(args_list)
+
+    def run(idx, arg):
+        try:
+            results[idx] = fn(arg)
+        except Exception:
+            pass
+
+    wait_threads([threading.Thread(target=run, args=(idx, arg)) for idx, arg in enumerate(args_list)])
+    return results
 
 def get_all_relative_py_files(file):
     files = os.listdir(os.path.dirname(file))

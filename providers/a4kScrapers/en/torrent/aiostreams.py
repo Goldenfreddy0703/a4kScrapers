@@ -15,13 +15,23 @@ from providerModules.a4kScrapers.source_utils import tools
 _PKG_MULTI_SEASON_RE = re.compile(r's\d{1,2}[\s.\-]+s\d{1,2}', re.I)
 _PKG_SHOW_PACK_RE = re.compile(
     r'\b(?:complete[\s._]series|complete[\s._]collection|all[\s._]seasons|'
-    r'full[\s._]series|seasons?[\s._]\d|the[\s._]complete[\s._]series)\b', re.I
+    r'full[\s._]series|seasons[\s._]\d|the[\s._]complete[\s._]series)\b'
+    r'|\bseason[\s._-]?\d{1,2}[\s._]*(?:-|to|&)[\s._]*(?:season[\s._-]?)?\d{1,2}(?!\d)', re.I
 )
 _PKG_SEASON_RE = re.compile(
-    r'\b(?:s\d{1,2}|season[\s._]\d{1,2})[\s._]?(?:complete|1080p|720p|480p|bluray|web|$)',
+    r'(?<![a-z0-9])(?:s\d{1,2}|season[\s._-]?\d{1,2})(?!\d)'
+    r'(?![\s._-]*(?:e|ep|episode|x)[\s._-]?\d)'                    # S01E01 / S01.Ep01 / S01x01: an episode
+    r'(?![\s._]*-[\s._]*\d{1,3}(?![\dp]))'                         # "S01 - 04" anime numbering: an episode
+    r'(?![\s._]*[\[(]\s*\d{1,3}(?:v\d)?\s*[\])])'                  # "S2 [05]": an episode
+    r'(?![\s._]+\d{2}(?:v\d)?(?=[\s._]*(?:[\[(]|\.mkv|$)))'        # "S2 05 [1080p]": an episode
+    r'(?![\s._]*#\d)',
     re.I
 )
-_PKG_EPISODE_RE = re.compile(r's\d{1,2}[\s._]?e\d{1,2}|\s-\s\d{2,3}\s', re.I)
+_PKG_EPISODE_RE = re.compile(
+    r's\d{1,2}[\s._]?e\d{1,2}|\s-\s\d{2,3}\s'
+    r'|s\d{1,3}[\s._-]*(?:ep|episode)[\s._-]*[(\[]?\s*\d{1,3}(?!\d)',   # S01 Ep08 / S01 EP(08)
+    re.I
+)
 # Multi-episode range detector — must fire BEFORE _PKG_EPISODE_RE so that
 # releases like S01E01-E08, S01E01E02E03, or S01E01.E08 are classified as
 # 'season' packs instead of 'single'.  Ported from Umbrella scrape_utils
@@ -32,35 +42,64 @@ _PKG_RANGE_RE = re.compile(
     r'|s\d{1,3}e\d{1,3}e\d{1,3}'                                   # S01E01E02E03 (no separator)
     r'|s\d{1,3}[-.]e\d{1,3}[-.]e\d{1,3}'                          # S01-E01-E08
     r'|season[.\-]?\d{1,3}[.\-]?ep[.\-]?\d{1,3}[-.\s]ep[.\-]?\d{1,3}'
-    r'|season[.\-]?\d{1,3}[.\-]?episode[.\-]?\d{1,3}[-.\s]episode[.\-]?\d{1,3}',
+    r'|season[.\-]?\d{1,3}[.\-]?episode[.\-]?\d{1,3}[-.\s]episode[.\-]?\d{1,3}'
+    r'|s\d{1,3}[\s._-]*(?:ep|episode)[\s._-]*[(\[]?\s*\d{1,3}\s*(?:[-~]|to)\s*(?:ep|e)?\s*\d{1,3}(?![\dpk])',  # S01 EP(01-08) / Ep01-12
     re.I
 )
 
 
+# Pack names that can be told from the name alone. Only forms Seren's content check can read: a pack it
+# cannot read would be skipped at play time, so such names stay 'single'.
+_PKG_FOREIGN_SHOW_RE = re.compile(
+    r'\b(?:saison|temporada|stagione|staffel|seizoen|sezon|сезон)[\s._:-]*\d{1,2}[\s._]*(?:-|–)[\s._]*\d{1,2}(?!\d)', re.I
+)
+# "INTEGRALE" = complete; next to one named season ("S02 INTEGRALE") it is that season only
+_PKG_INTEGRALE_RE = re.compile(r'\bint[eé]grale\b', re.I)
+_PKG_NAMED_SEASON_RE = re.compile(r'(?<![a-z0-9])s\d{1,2}(?![\de])|(?:saison|season|temporada|stagione|staffel)[\s._:-]*\d{1,2}(?!\d)|\d{1,2}(?:ere|er|eme|ème|st|nd|rd|th)[\s._]*(?:saison|season)', re.I)
+_PKG_BARE_RANGE_RE = re.compile(r'(?:s|saisons?[\s._]*)\d{1,2}[\s._]*(?:-|–|à|a|to)[\s._]*s?\d{1,2}(?![\dp])', re.I)
+# "S1E1-7 of 7" / "S1E1-7 (7)": from episode 1, with the count stated ("S01E07-08" is a double episode)
+_PKG_EP_FROM_TO_RE = re.compile(r's\d{1,3}e0?1-(\d{1,3})\s*(?:\(\1\)|(?:of|из)\s*\d{1,3})', re.I)
+_PKG_GLUED_SEASON_RE = re.compile(r'(?<=[a-z])S\d{2}(?!\d)(?![\s._-]*(?:[Ee][Pp]|[Ee]pisode|[EexX])[\s._-]?\d)')
+_PKG_FOREIGN_SEASON_RE = re.compile(
+    r'(?:\b(?:saison|temporada|stagione|staffel|seizoen|sezon)|сезон)[\s._:-]*\d{1,2}(?!\d)'
+    r'|\b\d{1,2}[\s._]*(?:ª|&ordf;|º|a)?[\s._]*(?:temporada\b|сезон)|第\s*\d{1,2}\s*季', re.I
+)
+# "1ª 2ª 3ª Temporadas", "1ª A 5ª Temporada": several seasons listed by ordinal, which Seren cannot read
+_PKG_SEVERAL_ORDINALS_RE = re.compile(
+    r'\b\d{1,2}(?:ª|º|&ordf;)?[\s._,&-]*(?:a[\s._]+)?\d{1,2}(?:ª|º|&ordf;)?[\s._]*temporada', re.I
+)
+_PKG_FOREIGN_EPISODE_RE = re.compile(
+    r'(?:\b(?:e|ep|episode|episodio|episódio|épisode|capitulo|capítulo|cap|folge|odcinek|aflevering)|серия|эпизод)'
+    r'[\s._:/-]*\d|第\s*\d+\s*(?:集|話|话)', re.I
+)
+# A part of a season listed in words ("Серии: 1-7 из 15"): Seren cannot hide it for other episodes, so it stays single
+_PKG_WORD_RANGE_RE = re.compile(r'(?:серии|episodes|episodios|capitulos|capítulos)[\s:]*(\d+)\s*-\s*(\d+)(?:\s*(?:из|of|de)\s*(\d+))?', re.I)
+
+
 def _classify_package(release_title):
     """Return 'show', 'season', or 'single' based on the release title."""
-    if _PKG_MULTI_SEASON_RE.search(release_title) or _PKG_SHOW_PACK_RE.search(release_title):
+    if (_PKG_MULTI_SEASON_RE.search(release_title) or _PKG_SHOW_PACK_RE.search(release_title)
+            or _PKG_FOREIGN_SHOW_RE.search(release_title)):
         return 'show'
+    if _PKG_INTEGRALE_RE.search(release_title) and not _PKG_EPISODE_RE.search(release_title):
+        one = len(_PKG_NAMED_SEASON_RE.findall(release_title)) == 1 and not _PKG_BARE_RANGE_RE.search(release_title)
+        return 'season' if one else 'show'
     if _PKG_RANGE_RE.search(release_title):
         return 'season'  # multi-episode range pack, not a single episode
+    from_to = _PKG_EP_FROM_TO_RE.search(release_title)
+    if from_to and int(from_to.group(1)) > 1:
+        return 'season'
     if _PKG_EPISODE_RE.search(release_title):
         return 'single'
-    if _PKG_SEASON_RE.search(release_title):
+    if _PKG_SEASON_RE.search(release_title) or _PKG_GLUED_SEASON_RE.search(release_title):
+        return 'season'
+    if (_PKG_FOREIGN_SEASON_RE.search(release_title) and not _PKG_FOREIGN_EPISODE_RE.search(release_title)
+            and not _PKG_SEVERAL_ORDINALS_RE.search(release_title)):
+        part = _PKG_WORD_RANGE_RE.search(release_title)
+        if part and (int(part.group(1)) > 1 or (part.group(3) and int(part.group(2)) < int(part.group(3)))):
+            return 'single'
         return 'season'
     return 'single'
-
-
-def _normalize_size_mb(raw):
-    """AIOStreams JSON size may be bytes or already megabytes."""
-    try:
-        val = float(raw or 0)
-    except (TypeError, ValueError):
-        return 0
-    if val <= 0:
-        return 0
-    if val >= 1024 * 1024:
-        return val / 1024 / 1024
-    return val
 
 # ── AIOStreams endpoints ──
 AIOSTREAMS_BASES = [
@@ -89,7 +128,7 @@ _AIOSTREAMS_HEADER = (
 )
 
 # ── Comet fallback endpoints ──
-COMET_BASES = ['https://comet.stremio.ru', 'https://comet.feels.legal', 'https://cometfortheweebs.midnightignite.me']
+COMET_BASES = ['https://comet.feels.legal', 'https://comet.forthewizards.uk', 'https://cometfortheweebs.midnightignite.me']
 _COMET_DEFAULT_PARAMS = (
     'eyJtYXhSZXN1bHRzUGVyUmVzb2x1dGlvbiI6MCwibWF4U2l6ZSI6MCwiY2FjaGVkT25seSI6ZmFsc2Us'
     'InJlbW92ZVRyYXNoIjp0cnVlLCJyZXN1bHRGb3JtYXQiOlsidGl0bGUiLCJtZXRhZGF0YSIsInNpemUi'
@@ -154,7 +193,9 @@ def _get_mf_token():
 METEOR_BASES = ['https://meteorfortheweebs.midnightignite.me']
 
 # ── Shared regex ──
-_SIZE_RE = re.compile(r'((?:\d+[,.]?\d*)\s*(?:GB|GiB|MB|MiB))', re.I)
+_SIZE_RE = re.compile(r'((?:\d+[,.]?\d*)\s*(?:TB|TiB|GB|GiB|MB|MiB))', re.I)
+# The size line is the one after the disk emoji; a size written in the release name is not it
+_DISK_SIZE_RE = re.compile(r'\U0001F4BE\uFE0F?\s*((?:\d+[,.]?\d*)\s*(?:TB|TiB|GB|GiB|MB|MiB))', re.I)
 _SEEDS_RE = re.compile(r'👤\s*(\d+)')
 _HASH_RE = re.compile(r'\b([a-fA-F0-9]{40})\b')
 _HASH16_RE = re.compile(r'\b([a-fA-F0-9]{16,})\b')
@@ -228,7 +269,11 @@ class sources(core.DefaultSources):
         if not release_title:
             return None
 
-        size = _normalize_size_mb(file.get('size', 0))
+        size = 0
+        try:
+            size = float(file.get('size', 0)) / 1024 / 1024
+        except:
+            pass
 
         seeds = 0
         try:
@@ -262,6 +307,9 @@ class sources(core.DefaultSources):
             'meteor': 'Meteor',
         }
         addon = file.get('addon', '').strip().lower()
+        # Meteor reports the episode file's size, so Seren must not divide it for a pack
+        if addon == 'meteor' and size > 0:
+            result['episode_size'] = size
         if addon:
             label = _ADDON_LABELS.get(addon, addon.title())
             result['sub_label'] = label
@@ -362,9 +410,8 @@ class sources(core.DefaultSources):
             return None
 
         size = 0
-        m = _SIZE_RE.search(desc)
-        if m:
-            size = core.source_utils.de_string_size(m.group(1))
+        m = _DISK_SIZE_RE.search(desc) or _SIZE_RE.search(desc)
+        if m: size = core.source_utils.de_string_size(m.group(1).replace('GiB', 'GB').replace('MiB', 'MB'))
         seeds = 0
         m = _SEEDS_RE.search(desc)
         if m: seeds = int(m.group(1))
@@ -375,6 +422,9 @@ class sources(core.DefaultSources):
             'package': _classify_package(release_title), 'release_title': release_title,
             'size': size, 'seeds': seeds,
         }
+        # Meteor reports the episode file's size, so Seren must not divide it for a pack
+        if provider_name == 'meteor' and size > 0:
+            result['episode_size'] = size
 
         # Extract tracker from stream name (e.g. "Comet\nThePirateBay", "MediaFusion\nYTS")
         name = stream.get('name', '')
@@ -418,26 +468,20 @@ class sources(core.DefaultSources):
         all_results = []
         seen_hashes = set()
 
-        comet_streams = self._fetch_comet(imdb, season, episode)
-        for s in comet_streams:
-            r = self._parse_stremio_stream(s, 'comet')
-            if r and r['hash'] not in seen_hashes:
-                seen_hashes.add(r['hash'])
-                all_results.append(r)
-
-        mf_streams = self._fetch_mediafusion(imdb, season, episode)
-        for s in mf_streams:
-            r = self._parse_stremio_stream(s, 'mediafusion')
-            if r and r['hash'] not in seen_hashes:
-                seen_hashes.add(r['hash'])
-                all_results.append(r)
-
-        meteor_streams = self._fetch_meteor(imdb, season, episode)
-        for s in meteor_streams:
-            r = self._parse_stremio_stream(s, 'meteor')
-            if r and r['hash'] not in seen_hashes:
-                seen_hashes.add(r['hash'])
-                all_results.append(r)
+        # The three fallbacks are independent services: fetch them in parallel.
+        comet_streams, mf_streams, meteor_streams = (
+            streams or [] for streams in core.run_parallel(
+                lambda fetch: fetch(imdb, season, episode),
+                [self._fetch_comet, self._fetch_mediafusion, self._fetch_meteor],
+            )
+        )
+        for provider_name, streams in (('comet', comet_streams), ('mediafusion', mf_streams),
+                                       ('meteor', meteor_streams)):
+            for s in streams:
+                r = self._parse_stremio_stream(s, provider_name)
+                if r and r['hash'] not in seen_hashes:
+                    seen_hashes.add(r['hash'])
+                    all_results.append(r)
 
         _log('Fallback: Comet %d + MediaFusion %d + Meteor %d → %d unique results' % (
             len(comet_streams), len(mf_streams), len(meteor_streams), len(all_results)))
@@ -460,17 +504,15 @@ class sources(core.DefaultSources):
             imdb = all_info.get('showInfo', {}).get('ids', {}).get('imdb', None)
         if not imdb:
             return []
-        season = simple_info.get('season_number', '')
-        episode_num = simple_info.get('episode_number', '')
-        results = self._get_all_results(imdb, season, episode_num)
-
-        # Also try alternative numbering for anime cour splits
-        alt_season = simple_info.get('alternative_season', '')
-        alt_episode = simple_info.get('alternative_episode', '')
-        if alt_season and alt_episode:
-            alt_results = self._get_all_results(imdb, alt_season, alt_episode)
-            seen_hashes = {r.get('hash', '') for r in results if r.get('hash')}
-            results.extend(r for r in alt_results if r.get('hash', '') not in seen_hashes)
+        # Every distinct numbering (TVDB / anime cour), fetched in parallel and merged by hash.
+        results, seen_hashes = [], set()
+        pairs = core.source_utils.numberings(simple_info)
+        for fetched in core.run_parallel(lambda pair: self._get_all_results(imdb, pair[0], pair[1]), pairs):
+            for r in fetched or []:
+                if r.get('hash', '') in seen_hashes:
+                    continue
+                seen_hashes.add(r.get('hash', ''))
+                results.append(r)
 
         _log('episode() → %d results' % len(results))
         return results

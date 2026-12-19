@@ -1,3 +1,12 @@
+* [v2.99.192](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.192):
+  * Rebase on minhgi's 2.99.191 with Prism's speed and anime fixes on top
+  * Add `get_provider_info()`: scraper tiers (cached APIs, anime trackers, public trackers, slow sites) for addons that scrape in tiers, such as Prism; other addons ignore it
+  * Add leet, therarbg, tokyotosho; remove torrentdownload, torrentgalaxy, torrentproject2
+  * Failed or redirected HEAD probes are cached for 15 minutes instead of 12 hours, so one bad probe no longer switches a scraper off for half a day
+  * Drop the Kitsu id query (it added wrong-episode and unrelated results on Comet, Torrentio and Meteor)
+  * Anime alias searches run in a fixed order, so results are the same from run to run
+  * Fix the `cached` scraper (KeyError) and knaben when its probe request fails
+
 * [v2.96.0](https://github.com/a4k-openproject/a4kScrapers/releases/tag/a4kScrapers-2.96.0):
   * Add better mediafusion public instance as primary with other kept as fallback
 

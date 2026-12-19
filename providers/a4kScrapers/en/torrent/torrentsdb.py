@@ -25,6 +25,9 @@ class sources(core.DefaultSources):
         return super(sources, self)._get_scraper(title, custom_filter=self._filter)
 
     def _search_request(self, url, query):
+        if not self._imdb:  # these sites are searched by IMDb id only; a title without one has nothing to ask for
+            return []
+
         all_streams = []
 
         if self.is_movie_query():
@@ -80,6 +83,9 @@ class sources(core.DefaultSources):
         torrent['hash'] = el.get('infoHash', '').upper()
         torrent['size'] = core.source_utils.de_string_size(
             self.genericScraper.parse_size(title))
+        _bh = el.get('behaviorHints') or {}
+        if torrent['size'] and (el.get('fileIdx') is not None or _bh.get('filename')):
+            torrent['episode_size'] = torrent['size']  # one file of the torrent is named: the size is that file's
         try:
             torrent['seeds'] = int(self.genericScraper.parse_seeds_multi(title, el.get('name', ''), el.get('description', '')))
         except:

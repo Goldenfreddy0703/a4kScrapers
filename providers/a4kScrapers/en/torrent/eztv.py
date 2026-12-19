@@ -33,6 +33,9 @@ class sources(core.DefaultSources):
         return super(sources, self)._get_scraper(title, custom_filter=self._filter)
 
     def _search_request(self, url, query, page=1, prev_total=0):
+        if not self._imdb:  # this site is searched by IMDb id only; a title without one has nothing to ask for
+            return []
+
         if page > 10:
             return []
 

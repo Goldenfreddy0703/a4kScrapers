@@ -3,10 +3,14 @@
 import re
 from urllib.parse import unquote
 from providerModules.a4kScrapers import core
+from providerModules.a4kScrapers.polite import PoliteRequest
 
 class sources(core.DefaultSources):
     def __init__(self, *args, **kwargs):
-        super(sources, self).__init__(__name__, *args, **kwargs)
+        # at most 5 requests a lookup across all mirrors; a server error ends that domain
+        super(sources, self).__init__(__name__, *args, request=PoliteRequest(
+            'kickass2', max_requests=5, stop_5xx=True), **kwargs)
+        self._request.cancel_token = self._cancellation_token
 
     def _search_request(self, url, query):
         if not query:
@@ -17,10 +21,10 @@ class sources(core.DefaultSources):
         query = core.quote_plus(query).replace('+', '%20')
         any_success = False
         results = []
-        for page_path in ['', '2/']:
+        for page_path in ['']:   # page 1 only: the limit is per query
             request_url = url.base + '/usearch/%s/%s?field=size&sorder=desc' % (query, page_path)
             response = self._request.get(request_url)
-            if response.status_code != 200:
+            if response is None or response.status_code != 200:
                 continue
             any_success = True
             try:

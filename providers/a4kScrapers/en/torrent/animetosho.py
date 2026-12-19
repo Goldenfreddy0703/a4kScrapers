@@ -28,6 +28,7 @@ _SEARCH    = '/search'
 # ── Throttle: max 3 concurrent requests to avoid rate-limiting ────────────
 _MAX_CONCURRENT = 3
 _STAGGER_MS     = 150  # ms between thread launches
+_SPARSE         = 20   # below this many raw hits, run the broad/unsorted fallbacks
 
 
 # ── Anime fansub fallback helpers ────────────────────────────────────────
@@ -377,7 +378,7 @@ class sources(core.DefaultSources):
         # Best alias query — prefer ASCII romaji (e.g. "Sousou no Frieren"),
         # skip accented variants and English re-wordings that share the same
         # first word as show_title.
-        alias_queries = []
+        alias_titles = []  # title variants sharing ep_or, merged into one (a)|(b) query
         best_romaji = None
         show_first_word = show_title.split()[0] if show_title else ''
 
@@ -391,7 +392,7 @@ class sources(core.DefaultSources):
                 if is_anime and ca_first == show_first_word:
                     continue
                 best_romaji = ca
-                alias_queries.append('%s %s' % (_sphinx_clean(ca), ep_or))
+                alias_titles.append(_sphinx_clean(ca))
                 break
         # Pass 2 fallback: any different first word
         if not best_romaji:
@@ -402,17 +403,26 @@ class sources(core.DefaultSources):
                     if is_anime and ca_first == show_first_word:
                         continue
                     best_romaji = ca
-                    alias_queries.append('%s %s' % (_sphinx_clean(ca), ep_or))
+                    alias_titles.append(_sphinx_clean(ca))
                     break
 
-        # ── Anime season-qualified queries ────────────────────────────────
+        # ── Anime season-qualified title variants ─────────────────────────
         if is_anime and alt_season and int(alt_season) > 1:
             s_num = int(alt_season)
             base_titles = [best_romaji] if best_romaji else []
             base_titles.append(show_title)
             for bt in base_titles[:2]:
-                alias_queries.append('%s season %d %s' % (_sphinx_clean(bt), s_num, ep_or))
-                alias_queries.append('%s %s season %s' % (_sphinx_clean(bt), _ordinal(s_num), ep_or))
+                alias_titles.append('%s season %d' % (_sphinx_clean(bt), s_num))
+                alias_titles.append('%s %s season' % (_sphinx_clean(bt), _ordinal(s_num)))
+
+        # Verified on animetosho.net: (a)|(b) ep_or returns the union of the separate queries.
+        alias_queries = ['%s %s' % ('|'.join('(%s)' % t for t in alias_titles), ep_or)] if alias_titles else []
+
+        # Part/cour: extra OR term on the batch query (no extra request).
+        for part in sorted(core.source_utils.anime_parts(simple_info)):
+            if part > 1:
+                batch_parts.append('"Part %d"' % part)
+        batch_query = '%s %s' % (_sphinx_clean(show_title), '|'.join(batch_parts))
 
         # ── Fire queries with throttled parallelism ────────────────────────
         # Max 3 concurrent threads with 150ms stagger between launches.
@@ -438,36 +448,39 @@ class sources(core.DefaultSources):
         for aq in alias_queries:
             queries.append((aq, 'downloads'))
 
-        # Show-level broad search (Otaku's get_show_sources pattern):
-        # title only, no episode filter — catches batch packs and complete
-        # series.  Sort by seeders so highest-seeded packs surface first.
+        # Fallbacks, only when the main queries came back sparse:
+        # show-level broad search (Otaku's get_show_sources pattern: title only, catches
+        # batch packs and complete series, seeders first) and the true unsorted query
+        # (Sphinx relevance ranking returns a different result set than sorted queries).
+        fallback_queries = []
         if is_anime:
-            if best_romaji:
-                queries.append((_sphinx_clean(best_romaji), 'seeders'))
-            queries.append((_sphinx_clean(show_title), 'seeders'))
-
-        # True unsorted fallback: Sphinx relevance ranking (no s=/o= params)
-        # returns a different result set than sorted queries — matches Otaku.
-        queries.append((primary_query, None))
+            broad = [_sphinx_clean(best_romaji)] if best_romaji else []
+            broad.append(_sphinx_clean(show_title))
+            fallback_queries.append(('|'.join('(%s)' % t for t in broad) if len(broad) > 1 else broad[0], 'seeders'))
+        fallback_queries.append((primary_query, None))
 
         # Throttled launch: max _MAX_CONCURRENT threads, stagger between starts
         semaphore = _threading.Semaphore(_MAX_CONCURRENT)
-        threads = []
 
         def throttled_run(q, sort):
             with semaphore:
                 run(q, sort)
 
-        for i, (q, sort) in enumerate(queries):
-            t = _threading.Thread(target=throttled_run, args=(q, sort))
-            threads.append(t)
-            t.start()
-            # Stagger launches to avoid burst
-            if i < len(queries) - 1:
-                _time.sleep(_STAGGER_MS / 1000.0)
+        def run_batch(batch):
+            threads = []
+            for i, (q, sort) in enumerate(batch):
+                t = _threading.Thread(target=throttled_run, args=(q, sort))
+                threads.append(t)
+                t.start()
+                # Stagger launches to avoid burst
+                if i < len(batch) - 1:
+                    _time.sleep(_STAGGER_MS / 1000.0)
+            for t in threads:
+                t.join()
 
-        for t in threads:
-            t.join()
+        run_batch(queries)
+        if len({item['hash'] for item in all_raw}) < _SPARSE:
+            run_batch(fallback_queries)
 
         # ── Deduplicate and classify ──────────────────────────────────────────
         seen_hashes = set()

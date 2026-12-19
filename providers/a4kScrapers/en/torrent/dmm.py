@@ -104,7 +104,7 @@ class sources(core.DefaultSources):
             if alt_season and alt_season != self.scraper.season_x:
                 seasons_to_query.append(alt_season)
 
-        for season_num in seasons_to_query:
+        def fetch_season(season_num):
             season_results = []
 
             for page in range(2):
@@ -133,8 +133,11 @@ class sources(core.DefaultSources):
                 except Exception:
                     break
                 season_results.extend(data.get('results', []))
+            return season_results
 
-            all_results.extend(season_results)
+        # Original and anime-cour seasons in parallel; the page gap stays per season.
+        for season_results in core.run_parallel(fetch_season, seasons_to_query):
+            all_results.extend(season_results or [])
         return all_results
 
     def _soup_filter(self, response):

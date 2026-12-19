@@ -2,7 +2,7 @@
 
 from providerModules.a4kScrapers import core
 
-# TorrentGalaxy: public JSON search API (ported from POV 6.10.20). Each row already carries the
+# TheRARBG: public JSON search API (ported from POV 6.10.20; was named torrentgalaxy until 2.99.177). Each row already carries the
 # info hash ('h'), name ('n'), size in bytes ('s') and seeders ('se'), so no detail page is needed.
 
 

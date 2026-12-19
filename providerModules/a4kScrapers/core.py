@@ -5,11 +5,11 @@ import json
 import requests
 
 from string import capwords
-from .request import threading, Request
+from .request import threading, Request, redact
 from . import source_utils
 from .source_utils import tools
 from .utils import beautifulSoup, encode, decode, now, time, clock_time_ms, safe_list_get, get_caller_name, replace_text_with_int, b32toHex, database
-from .utils import get_all_relative_py_files, wait_threads, quote_plus, quote, normalize, DEV_MODE, DEV_MODE_ALL, CACHE_LOG, AWS_ADMIN
+from .utils import get_all_relative_py_files, wait_threads, run_parallel, quote_plus, quote, normalize, DEV_MODE, DEV_MODE_ALL, CACHE_LOG, AWS_ADMIN
 from .common_types import namedtuple, SearchResult, UrlParts, Filter, HosterResult, CancellationToken
 from .scrapers import re, NoResultsScraper, GenericTorrentScraper, GenericExtraQueryTorrentScraper, MultiUrlScraper
 from .urls import trackers, hosters, get_urls, update_urls, deprioritize_url
@@ -301,7 +301,7 @@ class CoreScraper(object):
         except:
             exc = traceback.format_exc(limit=1)
             if 'PreemptiveCancellation' not in exc:
-              traceback.print_exc()
+              tools.log(redact(traceback.format_exc()), 'error')
             return empty_result
 
         results = []
@@ -437,7 +437,7 @@ class CoreScraper(object):
         if self._url is not None:
             return self._url
 
-        if self.caller_name in ['tsukihime', 'eztv', 'showrss', 'piratebay', 'magnetdl', 'comet', 'mediafusion', 'meteor', 'torrentio', 'bitmagnet']:
+        if self.caller_name in ['tsukihime', 'eztv', 'showrss', 'piratebay', 'magnetdl', 'comet', 'mediafusion', 'meteor', 'torrentio', 'bitmagnet', 'zilean']:
             self._request.skip_head = True
 
         return self._request.find_url(self._urls)
@@ -598,7 +598,8 @@ class CoreScraper(object):
                 caller_name = get_caller_name()
             self.caller_name = caller_name
 
-        simple_info['show_aliases'] = list(set(simple_info['show_aliases']))
+        # dict.fromkeys keeps first-seen order: set() order changed per process, so runs differed.
+        simple_info['show_aliases'] = list(dict.fromkeys(simple_info['show_aliases']))
 
         for alias in simple_info['show_aliases']:
             if '.' in alias:
@@ -644,9 +645,11 @@ class CoreScraper(object):
                 wait_threads([self._episode('')])
                 return
 
-            def query_results():
-                single_episode_query = self.show_title + ' S%sE%s' % (self.season_xx, self.episode_xx)
-                season_query = self.show_title + ' S%s' % self.season_xx
+            def query_results(show_title=None):
+                # show_title is a parameter (not self.show_title) so alias passes can run in parallel.
+                show_title = show_title or self.show_title
+                single_episode_query = show_title + ' S%sE%s' % (self.season_xx, self.episode_xx)
+                season_query = show_title + ' S%s' % self.season_xx
 
                 if DEV_MODE:
                     if self.caller_name != 'eztv':
@@ -657,16 +660,17 @@ class CoreScraper(object):
 
                 # specials
                 if self.season_x == '0':
-                    wait_threads([self._episode_special(self.show_title + ' %s' % self.episode_title)])
+                    wait_threads([self._episode_special(show_title + ' %s' % self.episode_title)])
                     return
 
                 queries = [
                     self._episode(single_episode_query)
                 ]
 
-                # Alternative numbering query (anime cour splits)
-                if self.alt_season_xx and self.alt_episode_xx:
-                    alt_query = self.show_title + ' S%sE%s' % (self.alt_season_xx, self.alt_episode_xx)
+                # Alternative numbering query (anime cour splits); skipped when it is the same pair
+                if self.alt_season_xx and self.alt_episode_xx and \
+                        (self.alt_season_xx, self.alt_episode_xx) != (self.season_xx, self.episode_xx):
+                    alt_query = show_title + ' S%sE%s' % (self.alt_season_xx, self.alt_episode_xx)
                     queries.insert(0, self._episode(alt_query))
 
                 if single_query or simple_info.get('is_airing', False):
@@ -680,26 +684,26 @@ class CoreScraper(object):
 
                     # Also search alt season pack if different
                     if self.alt_season_xx and self.alt_season_xx != self.season_xx:
-                        queries.append(self._pack_and_season(self.show_title + ' S%s' % self.alt_season_xx))
+                        queries.append(self._pack_and_season(show_title + ' S%s' % self.alt_season_xx))
 
                     if query_show_packs:
                         queries = queries + [
-                            self._pack_and_season(self.show_title + ' Season %s' % self.season_x),
-                            self._pack_and_season(self.show_title + ' Season'),
-                            self._pack_and_season(self.show_title + ' Complete'),
+                            self._pack_and_season(show_title + ' Season %s' % self.season_x),
+                            self._pack_and_season(show_title + ' Season'),
+                            self._pack_and_season(show_title + ' Complete'),
                         ]
                         # Anime batch patterns (fansub groups use "Batch" keyword)
                         if simple_info.get('isanime', False):
-                            queries.append(self._pack_and_season(self.show_title + ' Batch'))
+                            queries.append(self._pack_and_season(show_title + ' Batch'))
 
                 if simple_info.get('isanime', False) and simple_info.get('absolute_number', None) not in (None, ''):
                     abs_num = simple_info['absolute_number']
                     abs_num_zfill = abs_num.zfill(2)
                     # Bare absolute number (e.g. "Frieren 29")
-                    queries.insert(0, self._episode(self.show_title + ' %s' % abs_num))
+                    queries.insert(0, self._episode(show_title + ' %s' % abs_num))
                     # Fansub dash convention — quoted to prevent Nyaa interpreting "-" as negation
                     # e.g. Frieren "- 29" → phrase search matching "[SubsPlease] Frieren - 29"
-                    queries.insert(0, self._episode(self.show_title + ' "- %s"' % abs_num_zfill))
+                    queries.insert(0, self._episode(show_title + ' "- %s"' % abs_num_zfill))
 
                     # Trakt sometimes provides a wrong absolute_number — OVAs or specials can
                     # inflate the count so S01E01 gets abs=7 instead of 1. When abs differs
@@ -709,8 +713,8 @@ class CoreScraper(object):
                     ep_num = self.episode_x
                     ep_num_zfill = self.episode_xx
                     if ep_num != abs_num:
-                        queries.insert(0, self._episode(self.show_title + ' %s' % ep_num))
-                        queries.insert(0, self._episode(self.show_title + ' "- %s"' % ep_num_zfill))
+                        queries.insert(0, self._episode(show_title + ' %s' % ep_num))
+                        queries.insert(0, self._episode(show_title + ' "- %s"' % ep_num_zfill))
 
                 if self._use_thread_for_info:
                     wait_threads([
@@ -746,14 +750,50 @@ class CoreScraper(object):
 
                 tools.log('a4kScrapers.%s: anime alias loop — %d results so far, %d unique aliases: %s' % (
                     self.caller_name, len(self._results), len(unique_aliases), unique_aliases), 'notice')
+                # Two alias passes at a time: all at once got Cloudflare 503s from magnetdl (tested).
+                for start in range(0, len(unique_aliases), 2):
+                    if self._cancellation_token.is_cancellation_requested:
+                        break
+                    batch = unique_aliases[start:start + 2]
+                    tools.log('a4kScrapers.%s: alias search with %s' % (self.caller_name, batch), 'notice')
+                    wait_threads([threading.Thread(target=query_results, args=(alias,)) for alias in batch])
+
+            # Asian drama alias search: Seren passes an ordered list of MyDramaList / TMDb alias titles under
+            # 'asian_drama_search_aliases' (show_aliases was turned into an unordered set above). Same rule as the
+            # anime loop: only when the plain search found few results; titles with no Latin letters clean to ''.
+            elif (not single_query and not simple_info.get('isanime', False)
+                    and simple_info.get('asian_drama_search_aliases') and len(self._results) < 10):
+                seen_clean = {self.show_title.lower()}
+                unique_aliases = []
+                for alias in simple_info['asian_drama_search_aliases']:
+                    clean_alias = source_utils.clean_title(alias)
+                    if not clean_alias or clean_alias.lower() in seen_clean:
+                        continue
+                    seen_clean.add(clean_alias.lower())
+                    unique_aliases.append(clean_alias)
+                    if len(unique_aliases) >= 5:
+                        break
+
+                tools.log('a4kScrapers.%s: asian drama alias loop — %d results so far, %d unique aliases: %s' % (
+                    self.caller_name, len(self._results), len(unique_aliases), unique_aliases), 'notice')
+                def unique_result_keys():
+                    # self._results is only de-duplicated at the very end, so count releases by url / hash
+                    return {r.get('url') or r.get('hash') for r in self._results}
+
+                keys_before_loop = unique_result_keys()
                 for alias in unique_aliases:
                     if self._cancellation_token.is_cancellation_requested:
                         break
                     original_title = self.show_title
                     self.show_title = alias
                     tools.log('a4kScrapers.%s: alias search with "%s"' % (self.caller_name, alias), 'notice')
+                    keys_before_alias = unique_result_keys()
                     query_results()
                     self.show_title = original_title
+                    tools.log('a4kScrapers.%s: alias "%s" found %d new releases' % (
+                        self.caller_name, alias, len(unique_result_keys() - keys_before_alias)), 'notice')
+                tools.log('a4kScrapers.%s: asian drama alias loop done — %d unique releases before, %d new from aliases' % (
+                    self.caller_name, len(keys_before_loop), len(unique_result_keys() - keys_before_loop)), 'notice')
 
             if not single_query and len(self._results) == 0 and self.show_title_fallback is not None:
                 self.show_title = self.show_title_fallback

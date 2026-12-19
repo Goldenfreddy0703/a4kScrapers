@@ -41,7 +41,7 @@ import time as _time
 
 from providerModules.a4kScrapers import core
 from providerModules.a4kScrapers import scraper_health as _health
-from providerModules.a4kScrapers.request import _circuit_is_open as _cb_open
+from providerModules.a4kScrapers.request import _circuit_tripped_here as _cb_open
 
 _SCRAPER_NAME   = 'subsplease'
 _SCRAPER_DOMAIN = 'https://subsplease.org'

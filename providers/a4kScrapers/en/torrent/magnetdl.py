@@ -2,17 +2,22 @@
 
 import re
 import threading
+import time
 from providerModules.a4kScrapers import core
 
 # MagnetDL's result list no longer carries magnet links: each row only links to a
 # /single/<id> detail page that shows the info hash. Fetch the detail pages of the
 # best-seeded rows in parallel and hand the hashes to the generic scraper.
 _MAX_DETAIL = 8
+# Episode scrapes fire many queries (episode, packs, aliases); without a budget the detail
+# pages alone took 15-50s. Rows still loading when the budget ends are dropped.
+_DETAIL_BUDGET = 6
 
 
 class sources(core.DefaultSources):
     def __init__(self, *args, **kwargs):
         super(sources, self).__init__(__name__, *args, **kwargs)
+        self._detail_hashes = {}  # detail id -> hash, shared by every query of this scrape
 
     def _search_request(self, url, query):
         if not query:
@@ -52,16 +57,20 @@ class sources(core.DefaultSources):
                     return
                 found = re.search(r'Info Hash:</dt>\s*<dd>\s*([0-9A-Fa-f]{40})', detail.text)
                 if found:
-                    row['hash'] = found.group(1).lower()
+                    self._detail_hashes[row['id']] = found.group(1).lower()
             except Exception:
                 pass
 
-        threads = [threading.Thread(target=fetch, args=(r,)) for r in rows]
+        threads = [threading.Thread(target=fetch, args=(r,)) for r in rows if r['id'] not in self._detail_hashes]
         for t in threads:
+            t.daemon = True
             t.start()
+        deadline = time.time() + _DETAIL_BUDGET
         for t in threads:
-            t.join()
+            t.join(max(0, deadline - time.time()))
 
+        for r in rows:
+            r['hash'] = self._detail_hashes.get(r['id'], '')
         results = [r for r in rows if r['hash']]
         if not results:
             self._request.exc_msg = ''

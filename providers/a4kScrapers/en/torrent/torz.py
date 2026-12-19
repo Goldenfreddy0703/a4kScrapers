@@ -25,6 +25,9 @@ class sources(core.DefaultSources):
         return super(sources, self)._get_scraper(title, custom_filter=self._filter)
 
     def _search_request(self, url, query):
+        if not self._imdb:  # these sites are searched by IMDb id only; a title without one has nothing to ask for
+            return []
+
         all_items = []
 
         if self.is_movie_query():

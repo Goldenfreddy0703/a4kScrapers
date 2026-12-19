@@ -11,8 +11,12 @@ class sources(core.DefaultSources):
         if not query:
             return []
         probe = self._request.get(url.base + '/')
-        title_match = re.search(r'<title[^>]*>([^<]*)</title>', probe.text, re.I)
-        if probe.status_code != 200 or not title_match or 'Knaben' not in title_match.group(1):
+        # a failed request gives None or a stub with only a status_code (no .text)
+        if probe is None or getattr(probe, 'status_code', None) != 200:
+            self._request.exc_msg = ''
+            return None
+        title_match = re.search(r'<title[^>]*>([^<]*)</title>', getattr(probe, 'text', '') or '', re.I)
+        if not title_match or 'Knaben' not in title_match.group(1):
             self._request.exc_msg = ''
             return None
         query = core.quote_plus(query)
