@@ -188,6 +188,7 @@ class sources(core.DefaultSources):
             caller_name=self._caller_name,
             auto_query=auto_query,
             single_query=self._single_query,
+            movie_info=kwargs.get('simple_info'),
         )
 
     # ── Core fetch logic ─────────────────────────────────────────────────

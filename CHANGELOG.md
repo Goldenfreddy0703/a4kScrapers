@@ -1,3 +1,7 @@
+* [v2.99.193](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.193):
+  * Anime films: anime trackers also search the film's English / romaji names, and fansub releases without a year are no longer dropped (uses the `isanime` / `aliases` that Prism passes; other addons are unaffected)
+  * AIOStreams (manifest): when a show has no IMDb id and the request goes by `tmdb:<id>`, it uses the TMDB season/episode Prism sends (`tmdb_season` / `tmdb_episode`) instead of the TVDB numbers
+
 * [v2.99.192](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.192):
   * Rebase on minhgi's 2.99.191 with Prism's speed and anime fixes on top
   * Add `get_provider_info()`: scraper tiers (cached APIs, anime trackers, public trackers, slow sites) for addons that scrape in tiers, such as Prism; other addons ignore it

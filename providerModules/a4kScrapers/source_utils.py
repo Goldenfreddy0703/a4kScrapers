@@ -342,7 +342,7 @@ def check_title_match(title_parts, release_title, simple_info, is_special=False)
     title = remove_country(title, country)
     title = remove_from_title(title, year)
 
-    if simple_info['imdb_id'] is None:
+    if simple_info['imdb_id'] is None and not simple_info.get('anime_movie'):
         return release_title.startswith(title + year)
     else:
         return release_title.startswith(title)
@@ -387,8 +387,35 @@ def check_episode_title_match(titles, release_title, simple_info):
                     return True
     return False
 
+def anime_movie_aliases(clean_movie_title, movie_info, limit=4):
+    """Clean ASCII aliases (English / romaji) for an anime film, from the simple_info Prism passes; [] otherwise."""
+    if not movie_info or not movie_info.get('isanime'):
+        return []
+    out = []
+    for alias in movie_info.get('aliases') or []:
+        try:
+            alias.encode('ascii')
+        except (UnicodeError, AttributeError):
+            continue
+        clean = clean_title(alias)
+        if len(clean) > 2 and clean != clean_movie_title and clean not in out:
+            out.append(clean)
+        if len(out) >= limit:
+            break
+    return out
+
 def filter_movie_title(org_release_title, release_title, movie_title, simple_info):
-    if simple_info['imdb_id'] is None and org_release_title is not None:
+    if _filter_movie_title(org_release_title, release_title, movie_title, simple_info):
+        return True
+    # Anime films: a release may carry the romaji or English title instead of the one searched.
+    return any(
+        _filter_movie_title(org_release_title, release_title, alias, simple_info)
+        for alias in simple_info.get('aliases') or []
+    )
+
+def _filter_movie_title(org_release_title, release_title, movie_title, simple_info):
+    # Fansub releases of anime films rarely carry the year.
+    if simple_info['imdb_id'] is None and org_release_title is not None and not simple_info.get('anime_movie'):
         year = simple_info.get('year', '')
         if year and year.isdigit():
             year_variants = {year, str(int(year) - 1), str(int(year) + 1)}

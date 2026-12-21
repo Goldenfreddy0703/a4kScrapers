@@ -240,10 +240,12 @@ class sources(core.DefaultSources):
 
         clean = core.source_utils.clean_title(title)
         year = str(year or '')
-        info = {'query_title': clean, 'year': year, 'imdb_id': imdb_id}
+        aliases = core.source_utils.anime_movie_aliases(clean, kwargs.get('simple_info'))
+        info = {'query_title': clean, 'year': year, 'imdb_id': imdb_id, 'anime_movie': True, 'aliases': aliases}
         queries = [('%s %s' % (clean, year)).strip()]
         if year:
             queries.append(clean)
+        queries += aliases[:2]  # romaji fallbacks, only reached while nothing matched
 
         results, seen = [], set()
         for query in queries:

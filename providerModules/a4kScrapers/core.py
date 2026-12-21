@@ -186,7 +186,8 @@ class DefaultSources(object):
                                 imdb_id,
                                 caller_name=self._caller_name,
                                 auto_query=auto_query,
-                                single_query=self._single_query)
+                                single_query=self._single_query,
+                                movie_info=kwargs.get('simple_info'))
 
     def episode(self, simple_info, all_info, auto_query=True, query_seasons=True, query_show_packs=True, **kwargs):
         self.query_type = 'episode'
@@ -528,7 +529,7 @@ class CoreScraper(object):
     def _pack_and_season(self, query):
         return self._query_thread(query, [self.filter_show_pack, self.filter_season_pack])
 
-    def movie_query(self, title, year, imdb_id, auto_query=True, single_query=False, caller_name=None):
+    def movie_query(self, title, year, imdb_id, auto_query=True, single_query=False, caller_name=None, movie_info=None):
         self.start_time = time.time()
         self._deprioritize_url = False
 
@@ -539,7 +540,9 @@ class CoreScraper(object):
 
         self.title = source_utils.clean_title(title)
         self.year = str(year)
-        self.simple_info = {'query_title': self.title, 'year': self.year, 'imdb_id': imdb_id}
+        aliases = source_utils.anime_movie_aliases(self.title, movie_info)
+        self.simple_info = {'query_title': self.title, 'year': self.year, 'imdb_id': imdb_id,
+                            'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases}
         self.full_query = '%s %s' % (source_utils.strip_accents(title), year)
 
         try:
@@ -577,6 +580,10 @@ class CoreScraper(object):
 
             if not single_query and len(self._results) == 0 and not self._request.exc_msg and self.year:
                 wait_threads([movie(self.title)])
+
+            # Anime films: fansub releases often use the romaji or English title only (no year).
+            if not single_query and aliases and len(self._results) < 10 and not self._request.exc_msg:
+                wait_threads([movie(alias) for alias in aliases[:2]])
         except:
             pass
         finally:

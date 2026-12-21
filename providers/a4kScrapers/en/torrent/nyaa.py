@@ -366,12 +366,20 @@ class sources(core.DefaultSources):
         self._nyaa_begin()
         clean = core.source_utils.clean_title(title)
         year  = str(year or '')
-        info  = {'query_title': clean, 'year': year, 'imdb_id': imdb_id}
+        movie_info = kwargs.get('simple_info')
+        aliases = core.source_utils.anime_movie_aliases(clean, movie_info)
+        info  = {'query_title': clean, 'year': year, 'imdb_id': imdb_id,
+                 'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases}
 
         results = self._movie_classify(
             self._nyaa_queries([(('%s %s' % (clean, year)).strip(), 'downloads')]), clean, info)
         if not results and year and not self._nyaa_failed and not self._single_query:
             results = self._movie_classify(self._nyaa_queries([(clean, 'downloads')]), clean, info)
+        # Fansubs often name films by romaji only; the request cap still bounds this.
+        if aliases and len(results) < 10 and not self._nyaa_failed and not self._single_query:
+            more = self._movie_classify(self._nyaa_queries([(a, 'downloads') for a in aliases[:2]]), clean, info)
+            seen = set(r['hash'] for r in results)
+            results += [r for r in more if r['hash'] not in seen]
 
         _health.record(_SCRAPER_NAME, had_http_error=self._nyaa_http_error())
         core.tools.log('a4kScrapers.movie.nyaa: %d' % len(results), 'notice')

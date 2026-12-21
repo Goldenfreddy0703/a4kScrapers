@@ -21,6 +21,10 @@ class sources(object):
         meta = (info or {}).get("info", {})
         imdb = meta.get("tvshow.imdb_id")
         tmdb = meta.get("tvshow.tmdb_id") or meta.get("tmdb_show_id")
-        season = (simple_info or {}).get("season_number") or meta.get("season")
-        episode = (simple_info or {}).get("episode_number") or meta.get("episode")
+        simple_info = simple_info or {}
+        season = simple_info.get("season_number") or meta.get("season")
+        episode = simple_info.get("episode_number") or meta.get("episode")
+        if not imdb and simple_info.get("tmdb_season") and simple_info.get("tmdb_episode"):
+            # tmdb:<id>:S:E is looked up in TMDB numbering (Prism sends it from Simkl).
+            season, episode = simple_info["tmdb_season"], simple_info["tmdb_episode"]
         return _aio.AIOStreamsScraper().episode(imdb, tmdb, season, episode)
