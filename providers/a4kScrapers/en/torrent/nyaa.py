@@ -14,7 +14,7 @@ Every request this scraper makes (episode AND movie lookups) is spaced
 lock) and across Kodi plugin processes (timestamp persisted via the a4k
 cache DB, since reuselanguageinvoker is off and each scrape is a fresh
 interpreter). An episode lookup sends at most 3 searches (primary, romaji alias when there
-is one, pack); a movie lookup 1-2. Per-lookup request count is also capped at
+is one, pack); a movie lookup 1-5. Per-lookup request count is also capped at
 _NYAA_MAX_REQUESTS and
 a scrape stops at the first failed request, so a blocked/slow site costs
 one request, not a full budget. No code path requests "/download".
@@ -373,11 +373,14 @@ class sources(core.DefaultSources):
 
         results = self._movie_classify(
             self._nyaa_queries([(('%s %s' % (clean, year)).strip(), 'downloads')]), clean, info)
-        if not results and year and not self._nyaa_failed and not self._single_query:
-            results = self._movie_classify(self._nyaa_queries([(clean, 'downloads')]), clean, info)
+        # Anime films: few releases carry the year, so one hit with it is not the whole answer.
+        if (not results or (info['anime_movie'] and len(results) < 10)) and year and not self._nyaa_failed and not self._single_query:
+            more = self._movie_classify(self._nyaa_queries([(clean, 'downloads')]), clean, info)
+            seen = set(r['hash'] for r in results)
+            results += [r for r in more if r['hash'] not in seen]
         # Fansubs often name films by romaji only; the request cap still bounds this.
         if aliases and len(results) < 10 and not self._nyaa_failed and not self._single_query:
-            more = self._movie_classify(self._nyaa_queries([(a, 'downloads') for a in aliases[:2]]), clean, info)
+            more = self._movie_classify(self._nyaa_queries([(a, 'downloads') for a in aliases[:3]]), clean, info)
             seen = set(r['hash'] for r in results)
             results += [r for r in more if r['hash'] not in seen]
 

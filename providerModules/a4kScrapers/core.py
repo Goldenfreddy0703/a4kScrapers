@@ -578,12 +578,13 @@ class CoreScraper(object):
 
             wait_threads(queries)
 
-            if not single_query and len(self._results) == 0 and not self._request.exc_msg and self.year:
+            few = 10 if self.simple_info['anime_movie'] else 1  # few anime film releases carry the year
+            if not single_query and len(self._results) < few and not self._request.exc_msg and self.year:
                 wait_threads([movie(self.title)])
 
             # Anime films: fansub releases often use the romaji or English title only (no year).
             if not single_query and aliases and len(self._results) < 10 and not self._request.exc_msg:
-                wait_threads([movie(alias) for alias in aliases[:2]])
+                wait_threads([movie(alias) for alias in aliases[:3]])
         except:
             pass
         finally:

@@ -1,3 +1,8 @@
+* [v2.99.194](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.194):
+  * Sizes written as GiB / MiB (AnimeTosho and others) are read correctly instead of showing as 0
+  * Anime films: the title without the year and up to three English / romaji names are also searched when few releases are found
+  * Anime films: batch packs that name the film, or a season pack that includes movies / OVAs / specials, are kept (other titles are unaffected)
+
 * [v2.99.193](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.193):
   * Anime films: anime trackers also search the film's English / romaji names, and fansub releases without a year are no longer dropped (uses the `isanime` / `aliases` that Prism passes; other addons are unaffected)
   * AIOStreams (manifest): when a show has no IMDb id and the request goes by `tmdb:<id>`, it uses the TMDB season/episode Prism sends (`tmdb_season` / `tmdb_episode`) instead of the TVDB numbers

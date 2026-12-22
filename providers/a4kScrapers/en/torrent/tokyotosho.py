@@ -245,7 +245,7 @@ class sources(core.DefaultSources):
         queries = [('%s %s' % (clean, year)).strip()]
         if year:
             queries.append(clean)
-        queries += aliases[:2]  # romaji fallbacks, only reached while nothing matched
+        queries += aliases[:3]  # romaji fallbacks, only reached while few matched
 
         results, seen = [], set()
         for query in queries:
@@ -267,7 +267,7 @@ class sources(core.DefaultSources):
                     ok = False
                 if ok:
                     results.append(self._result(item, 'single'))
-            if results:
+            if len(results) >= 10:
                 break
         return self._log_done('movie', results, start)
 

@@ -95,6 +95,7 @@ def de_string_size(size):
     try:
         if isinstance(size, int):
             return size
+        size = size.replace('iB', 'B')  # AnimeTosho writes GiB / MiB
         if 'TB' in size or 'TiB' in size:
             size = float(size.replace('TiB', '').replace('TB', '').replace(',', '.'))
             return int(size * 1024 * 1024)
@@ -387,7 +388,7 @@ def check_episode_title_match(titles, release_title, simple_info):
                     return True
     return False
 
-def anime_movie_aliases(clean_movie_title, movie_info, limit=4):
+def anime_movie_aliases(clean_movie_title, movie_info, limit=6):
     """Clean ASCII aliases (English / romaji) for an anime film, from the simple_info Prism passes; [] otherwise."""
     if not movie_info or not movie_info.get('isanime'):
         return []
@@ -404,8 +405,21 @@ def anime_movie_aliases(clean_movie_title, movie_info, limit=4):
             break
     return out
 
+def _names_anime_movie(org_release_title, titles):
+    """The full film title anywhere in the name: "[Kametsu] Death Parade + Death Billiards OVA",
+    "Anime Mirai 2013 - Death Billiards". One short word ("Hells") is too common for that."""
+    if not org_release_title or check_episode_number_match(org_release_title):
+        return False
+    clean = ' %s ' % clean_title(org_release_title)
+    if any((' %s ' % i) in clean for i in exclusions):
+        return False
+    titles = [clean_title(t) for t in titles]
+    return any((' %s ' % t) in clean for t in titles if ' ' in t or len(t) >= 10)
+
 def filter_movie_title(org_release_title, release_title, movie_title, simple_info):
     if _filter_movie_title(org_release_title, release_title, movie_title, simple_info):
+        return True
+    if simple_info.get('anime_movie') and _names_anime_movie(org_release_title, [movie_title] + list(simple_info.get('aliases') or [])):
         return True
     # Anime films: a release may carry the romaji or English title instead of the one searched.
     return any(
@@ -435,7 +449,9 @@ def _filter_movie_title(org_release_title, release_title, movie_title, simple_in
 
     title = clean_title(movie_title)
 
-    if 'season' in release_title and 'season' not in title:
+    # An anime film also ships in "(Seasons 1-2 + Movies + OVAs)" packs.
+    extras_pack = simple_info.get('anime_movie') and re.search(r'\b(?:movies?|ovas?|specials?)\b', release_title)
+    if 'season' in release_title and 'season' not in title and not extras_pack:
         log('movietvshow]: %s' % release_title, 'notice')
         return False
 
