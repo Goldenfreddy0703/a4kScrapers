@@ -1,3 +1,8 @@
+* [v2.99.195](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.195):
+  * nyaa: release names with an apostrophe are read correctly (they arrived as `&#39;` and nearly all of them were dropped)
+  * Anime sites: titles with an apostrophe are searched with and without it ("heaven's" and "heavens")
+  * Anime films: a film of a multi-film entry is searched by its own title (`part_title`, passed by Prism), and title-only searches on nyaa and AnimeTosho are sorted by seeders
+
 * [v2.99.194](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.194):
   * Sizes written as GiB / MiB (AnimeTosho and others) are read correctly instead of showing as 0
   * Anime films: the title without the year and up to three English / romaji names are also searched when few releases are found

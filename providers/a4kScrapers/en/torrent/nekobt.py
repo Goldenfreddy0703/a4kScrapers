@@ -200,6 +200,7 @@ class sources(core.DefaultSources):
     def movie(self, title, year, imdb_id=None, auto_query=True, **kwargs):
         """Movies: fall back to core title-search behaviour."""
         self.query_type = 'movie'
+        self._titles = core.source_utils.query_titles(title, kwargs.get('simple_info'))
         return self._get_scraper(title).movie_query(
             title, year, imdb_id,
             caller_name=self._caller_name,
@@ -211,6 +212,7 @@ class sources(core.DefaultSources):
     # ── Core fetch logic ─────────────────────────────────────────────────
 
     def _fetch_episode(self, simple_info):
+        self._titles = core.source_utils.query_titles(simple_info.get('show_title', ''), simple_info)
         show_title = core.source_utils.clean_title(simple_info.get('show_title', ''))
         aliases    = simple_info.get('show_aliases', [])
         is_anime   = simple_info.get('isanime', False)
@@ -308,6 +310,8 @@ class sources(core.DefaultSources):
         lock = _threading.Lock()
 
         def run(params):
+            if params.get('query'):
+                params['query'] = core.source_utils.apostrophe_query(params['query'], self._titles)
             items = _search_torrents(self._request, params)
             with lock:
                 raw_combined.extend(items)
@@ -373,6 +377,7 @@ class sources(core.DefaultSources):
             return []
         if isinstance(query, bytes):
             query = query.decode('utf-8')
+        query = core.source_utils.apostrophe_query(query, self._titles)
         params = {'query': query, 'sort_by': 'seeders', 'limit': 100}
         params.update(_GROUP_PARAMS)
         qs = '&'.join('%s=%s' % (k, core.quote_plus(str(v))) for k, v in params.items())

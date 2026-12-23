@@ -27,6 +27,7 @@ Patch: Uses alternative_season / alternative_episode from Seren's anime
        enrichment to build correct queries for multi-cour anime.
 """
 
+import html as _html
 import json as _json
 import re
 import threading as _threading
@@ -234,7 +235,7 @@ def _fetch(request, query, sort='downloads', cancel_token=None):
             if not title_candidates:
                 continue
             # The torrent title is typically the longest anchor text
-            title = max(title_candidates, key=len)
+            title = _html.unescape(max(title_candidates, key=len))  # nyaa writes ' as &#39;
 
             # Magnet
             mm = re.search(r'href="(magnet:\?[^"]+)"', row)
@@ -295,6 +296,7 @@ class sources(core.DefaultSources):
         failure, on cancellation, when the breaker is open, or at _NYAA_MAX_REQUESTS."""
         out = []
         for q, sort in queries:
+            q = core.source_utils.apostrophe_query(q, self._titles)
             if len(self._nyaa_sent) >= _NYAA_MAX_REQUESTS:
                 break
             if self._cancellation_token.is_cancellation_requested:
@@ -353,6 +355,7 @@ class sources(core.DefaultSources):
 
     def movie(self, title, year, imdb_id=None, auto_query=True, **kwargs):
         self.query_type = 'movie'
+        self._titles = core.source_utils.query_titles(title, kwargs.get('simple_info'))
         start = _time.time()
 
         if _health.is_blacklisted(_SCRAPER_NAME):
@@ -371,11 +374,13 @@ class sources(core.DefaultSources):
         info  = {'query_title': clean, 'year': year, 'imdb_id': imdb_id,
                  'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases}
 
-        results = self._movie_classify(
-            self._nyaa_queries([(('%s %s' % (clean, year)).strip(), 'downloads')]), clean, info)
+        # One film of a trilogy entry: its own title is the search that finds it.
+        part_title = core.source_utils.clean_title((movie_info or {}).get('part_title') or '')
+        first = part_title or ('%s %s' % (clean, year)).strip()
+        results = self._movie_classify(self._nyaa_queries([(first, 'downloads')]), clean, info)
         # Anime films: few releases carry the year, so one hit with it is not the whole answer.
-        if (not results or (info['anime_movie'] and len(results) < 10)) and year and not self._nyaa_failed and not self._single_query:
-            more = self._movie_classify(self._nyaa_queries([(clean, 'downloads')]), clean, info)
+        if (not results or part_title or (info['anime_movie'] and len(results) < 10)) and (year or part_title) and not self._nyaa_failed and not self._single_query:
+            more = self._movie_classify(self._nyaa_queries([(clean, 'seeders')]), clean, info)
             seen = set(r['hash'] for r in results)
             results += [r for r in more if r['hash'] not in seen]
         # Fansubs often name films by romaji only; the request cap still bounds this.
@@ -420,6 +425,7 @@ class sources(core.DefaultSources):
     # ── Core fetch logic ─────────────────────────────────────────────────
 
     def _fetch_episode(self, simple_info):
+        self._titles = core.source_utils.query_titles(simple_info.get('show_title', ''), simple_info)
         show_title = core.source_utils.clean_title(simple_info.get('show_title', ''))
         aliases    = simple_info.get('show_aliases', [])
         is_anime   = simple_info.get('isanime', False)

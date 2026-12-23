@@ -576,6 +576,11 @@ class CoreScraper(object):
             except:
                 pass
 
+            # One film of a trilogy entry: its own title is the search that finds it.
+            part_title = source_utils.clean_title((movie_info or {}).get('part_title') or '')
+            if not single_query and part_title:
+                queries.append(movie(part_title))
+
             wait_threads(queries)
 
             few = 10 if self.simple_info['anime_movie'] else 1  # few anime film releases carry the year

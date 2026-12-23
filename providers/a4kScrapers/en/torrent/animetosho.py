@@ -286,6 +286,7 @@ class sources(core.DefaultSources):
 
     def movie(self, title, year, imdb_id=None, auto_query=True, **kwargs):
         self.query_type = 'movie'
+        self._titles = core.source_utils.query_titles(title, kwargs.get('simple_info'))
         return self._get_scraper(title).movie_query(
             title, year, imdb_id,
             caller_name=self._caller_name,
@@ -297,6 +298,7 @@ class sources(core.DefaultSources):
     # ── Core fetch logic ─────────────────────────────────────────────────
 
     def _fetch_episode(self, simple_info):
+        self._titles = core.source_utils.query_titles(simple_info.get('show_title', ''), simple_info)
         show_title = core.source_utils.clean_title(simple_info.get('show_title', ''))
         aliases    = simple_info.get('show_aliases', [])
         is_anime   = simple_info.get('isanime', False)
@@ -432,6 +434,7 @@ class sources(core.DefaultSources):
         lock    = _threading.Lock()
 
         def run(q, sort):
+            q = core.source_utils.apostrophe_query(q, self._titles)
             items = _fetch(self._request, q, anidb_id=use_anidb_id, sort=sort)
             core.tools.log('a4kScrapers.animetosho: query "%s"%s → %d' % (
                 q[:60],
@@ -538,12 +541,14 @@ class sources(core.DefaultSources):
             return []
         if isinstance(query, bytes):
             query = query.decode('utf-8')
+        query = core.source_utils.apostrophe_query(query, self._titles)
         request_url = url.base + (url.search % core.quote_plus(query))
         response = self._request.get(request_url)
         if response.status_code != 200:
             self._request.exc_msg = ''
             return None
-        return _fetch(self._request, query)
+        # A title alone can match more than one page: keep the seeded releases. With the year it is narrow.
+        return _fetch(self._request, query, sort='downloads' if re.search(r' (?:19|20)\d\d$', query) else 'seeders')
 
     def _soup_filter(self, response):
         return response

@@ -242,9 +242,14 @@ class sources(core.DefaultSources):
         year = str(year or '')
         aliases = core.source_utils.anime_movie_aliases(clean, kwargs.get('simple_info'))
         info = {'query_title': clean, 'year': year, 'imdb_id': imdb_id, 'anime_movie': True, 'aliases': aliases}
-        queries = [('%s %s' % (clean, year)).strip()]
-        if year:
+        titles = core.source_utils.query_titles(title, kwargs.get('simple_info'))
+        part_title = core.source_utils.clean_title((kwargs.get('simple_info') or {}).get('part_title') or '')
+        queries = [part_title or ('%s %s' % (clean, year)).strip()]
+        if year or part_title:
             queries.append(clean)
+        # No either/or search here: "heaven's" first, then "heavens".
+        spelled = [core.source_utils.apostrophe_query(q, titles, both=False) for q in queries]
+        queries = spelled + [q for q in queries if q not in spelled]
         queries += aliases[:3]  # romaji fallbacks, only reached while few matched
 
         results, seen = [], set()

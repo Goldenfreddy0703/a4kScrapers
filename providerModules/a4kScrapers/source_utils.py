@@ -388,18 +388,37 @@ def check_episode_title_match(titles, release_title, simple_info):
                     return True
     return False
 
+def apostrophe_query(query, titles, both=True):
+    """Put back the apostrophes clean_title removed: "heavens feel" -> "(heaven's|heavens) feel".
+    The anime sites index "heaven's" and "heavens" as different words, and releases use both."""
+    words = {}
+    for title in titles or []:
+        if not title:
+            continue
+        for word in re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)+", re.sub(u'[\u2018\u2019`]', "'", title.lower())):
+            words[word.replace("'", '')] = word
+    form = '(%s|%s)' if both else '%s'
+    return re.sub(r'[a-z0-9]+', lambda m: form % ((words[m.group(0)], m.group(0)) if both else words[m.group(0)])
+                  if m.group(0) in words else m.group(0), query)
+
+def query_titles(title, info):
+    """Every uncleaned title of a movie or show lookup, for apostrophe_query."""
+    info = info or {}
+    return [title] + list(info.get('aliases') or []) + list(info.get('show_aliases') or [])
+
 def anime_movie_aliases(clean_movie_title, movie_info, limit=6):
     """Clean ASCII aliases (English / romaji) for an anime film, from the simple_info Prism passes; [] otherwise."""
     if not movie_info or not movie_info.get('isanime'):
         return []
     out = []
+    part_title = clean_title(movie_info.get('part_title') or '')  # searched on its own already
     for alias in movie_info.get('aliases') or []:
         try:
             alias.encode('ascii')
         except (UnicodeError, AttributeError):
             continue
         clean = clean_title(alias)
-        if len(clean) > 2 and clean != clean_movie_title and clean not in out:
+        if len(clean) > 2 and clean not in (clean_movie_title, part_title) and clean not in out:
             out.append(clean)
         if len(out) >= limit:
             break
