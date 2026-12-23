@@ -432,13 +432,13 @@ def _names_anime_movie(org_release_title, titles):
     clean = ' %s ' % clean_title(org_release_title)
     if any((' %s ' % i) in clean for i in exclusions):
         return False
-    titles = [clean_title(t) for t in titles]
+    titles = [clean_title(t) for t in titles if t]
     return any((' %s ' % t) in clean for t in titles if ' ' in t or len(t) >= 10)
 
 def filter_movie_title(org_release_title, release_title, movie_title, simple_info):
     if _filter_movie_title(org_release_title, release_title, movie_title, simple_info):
         return True
-    if simple_info.get('anime_movie') and _names_anime_movie(org_release_title, [movie_title] + list(simple_info.get('aliases') or [])):
+    if simple_info.get('anime_movie') and _names_anime_movie(org_release_title, [movie_title, simple_info.get('part_title') or ''] + list(simple_info.get('aliases') or [])):
         return True
     # Anime films: a release may carry the romaji or English title instead of the one searched.
     return any(

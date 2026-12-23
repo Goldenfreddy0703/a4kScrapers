@@ -1,3 +1,7 @@
+* [v2.99.196](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.196):
+  * Anime films and specials: releases named after `part_title` (passed by Prism) are kept, so "Monogatari Series" collections are found for Hanamonogatari
+  * Anime films: the entry's own title is always searched too when a `part_title` is passed
+
 * [v2.99.195](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.195):
   * nyaa: release names with an apostrophe are read correctly (they arrived as `&#39;` and nearly all of them were dropped)
   * Anime sites: titles with an apostrophe are searched with and without it ("heaven's" and "heavens")

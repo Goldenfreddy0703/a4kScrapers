@@ -241,9 +241,10 @@ class sources(core.DefaultSources):
         clean = core.source_utils.clean_title(title)
         year = str(year or '')
         aliases = core.source_utils.anime_movie_aliases(clean, kwargs.get('simple_info'))
-        info = {'query_title': clean, 'year': year, 'imdb_id': imdb_id, 'anime_movie': True, 'aliases': aliases}
         titles = core.source_utils.query_titles(title, kwargs.get('simple_info'))
         part_title = core.source_utils.clean_title((kwargs.get('simple_info') or {}).get('part_title') or '')
+        info = {'query_title': clean, 'year': year, 'imdb_id': imdb_id, 'anime_movie': True, 'aliases': aliases,
+                'part_title': part_title}
         queries = [part_title or ('%s %s' % (clean, year)).strip()]
         if year or part_title:
             queries.append(clean)
@@ -272,7 +273,7 @@ class sources(core.DefaultSources):
                     ok = False
                 if ok:
                     results.append(self._result(item, 'single'))
-            if len(results) >= 10:
+            if len(results) >= 10 and query != part_title:
                 break
         return self._log_done('movie', results, start)
 

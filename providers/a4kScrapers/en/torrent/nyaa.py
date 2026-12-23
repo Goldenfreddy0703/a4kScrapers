@@ -372,7 +372,8 @@ class sources(core.DefaultSources):
         movie_info = kwargs.get('simple_info')
         aliases = core.source_utils.anime_movie_aliases(clean, movie_info)
         info  = {'query_title': clean, 'year': year, 'imdb_id': imdb_id,
-                 'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases}
+                 'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases,
+                 'part_title': (movie_info or {}).get('part_title')}
 
         # One film of a trilogy entry: its own title is the search that finds it.
         part_title = core.source_utils.clean_title((movie_info or {}).get('part_title') or '')

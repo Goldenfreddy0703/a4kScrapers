@@ -542,7 +542,8 @@ class CoreScraper(object):
         self.year = str(year)
         aliases = source_utils.anime_movie_aliases(self.title, movie_info)
         self.simple_info = {'query_title': self.title, 'year': self.year, 'imdb_id': imdb_id,
-                            'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases}
+                            'anime_movie': bool(movie_info and movie_info.get('isanime')), 'aliases': aliases,
+                            'part_title': (movie_info or {}).get('part_title')}
         self.full_query = '%s %s' % (source_utils.strip_accents(title), year)
 
         try:
@@ -584,7 +585,7 @@ class CoreScraper(object):
             wait_threads(queries)
 
             few = 10 if self.simple_info['anime_movie'] else 1  # few anime film releases carry the year
-            if not single_query and len(self._results) < few and not self._request.exc_msg and self.year:
+            if not single_query and (part_title or len(self._results) < few) and not self._request.exc_msg and self.year:
                 wait_threads([movie(self.title)])
 
             # Anime films: fansub releases often use the romaji or English title only (no year).
