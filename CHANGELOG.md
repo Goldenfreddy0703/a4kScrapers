@@ -1,3 +1,6 @@
+* [v2.99.197](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.197):
+  * Meteor: the number of seeders is read ("29 seeders"); it was always 0
+
 * [v2.99.196](https://github.com/Goldenfreddy0703/a4kScrapers/releases/tag/a4kScrapers-2.99.196):
   * Anime films and specials: releases named after `part_title` (passed by Prism) are kept, so "Monogatari Series" collections are found for Hanamonogatari
   * Anime films: the entry's own title is always searched too when a `part_title` is passed

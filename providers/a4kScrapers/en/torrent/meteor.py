@@ -117,6 +117,7 @@ _EMOJI_STRIP_RE = re.compile(r'[📺🎞️💾👤📂\s]')
 
 # Multi-pattern seed extraction — mirrors a4kScrapers scrapers.py parse_seeds cascade
 _SEEDS_PATTERNS = [
+    re.compile(r'(\d+)\s*seeders', re.I),  # Meteor's own format: "👥 29 seeders"
     re.compile(r'Seeders?:?\s*(\d+)', re.I),
     re.compile(r'Seed:?\s*(\d+)', re.I),
     re.compile(r'👤\s*(\d+)'),
